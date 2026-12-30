@@ -70,6 +70,52 @@ def test_owner_sheet_mapping_and_comma_separated_genres():
     assert "Country" not in result[0].model_dump()
 
 
+def test_active_column_shows_only_true_rows():
+    headers = HEADERS + ["Active"]
+    def row(video, title, active):
+        return [f"https://youtu.be/{video}", title, "house", 60, 2024, active]
+    rows = [
+        headers,
+        row("AbCdEf12345", "Boolean true", True),
+        row("BcDeFg23456", "Text true", " true "),
+        row("CdEfGh34567", "Uppercase true", "TRUE"),
+        row("DeFgHi45678", "Boolean false", False),
+        row("EfGhIj56789", "Text false", "false"),
+        row("FgHiJk67890", "Blank", ""),
+        row("GhIjKl78901", "Other value", "yes"),
+        row("HiJkLm89012", "Numeric one", 1),
+        # A row too short to reach the Active cell counts as not active.
+        ["https://youtu.be/IjKlMn90123", "Missing cell", "house", 60, 2024],
+    ]
+    titles = [item.title for item in normalize_catalog({"values": rows}, MAPPING)]
+    assert titles == ["Boolean true", "Text true", "Uppercase true"]
+
+
+def test_active_header_is_case_insensitive_and_inactive_duplicate_does_not_block_active_row():
+    headers = HEADERS + [" active "]
+    inactive = VALID + [False]
+    active = VALID + [True]
+    items = normalize_catalog({"values": [headers, inactive, active]}, MAPPING)
+    assert [item.youtube_id for item in items] == ["AbCdEf12345"]
+
+
+def test_catalog_without_active_column_shows_every_valid_row():
+    assert len(normalize_catalog({"values": [HEADERS, VALID]}, MAPPING)) == 1
+
+
+@pytest.mark.parametrize(("configured_range", "expected"), [
+    ("AllSets!A1:P", "AllSets!A1:Z"),
+    ("AllSets!A1:P500", "AllSets!A1:Z500"),
+    ("Sets!B1:P500", "AllSets!B1:Z500"),
+    ("AllSets!A:Z", "AllSets!A:Z"),
+    ("AllSets!A1:AA", "AllSets!A1:AA"),
+])
+def test_catalog_range_is_widened_to_column_z(configured_range, expected):
+    config = Settings("sheet_id", configured_range, "unit-test-key", MAPPING)
+    assert config.catalog_range() == expected
+    assert config.catalog_range(curated=True) == expected.replace("AllSets!", "Sets!", 1)
+
+
 @pytest.mark.parametrize(("country", "expected_flag"), [
     ("united states", "🇺🇸"),
     ("Brasil", "🇧🇷"),
@@ -137,7 +183,7 @@ def test_http_routes_fresh_read_security_and_no_key_leak(settings):
 @pytest.mark.parametrize("configured_range,cells", [
     ("Sets!A:Z", "A:Z"),
     ("'DJ Sets'!A1:Z", "A1:Z"),
-    ("AllSets!B1:P500", "B1:P500"),
+    ("AllSets!B1:P500", "B1:Z500"),
     ("A:Z", "A:Z"),
 ])
 def test_catalog_switch_reads_selected_worksheet(configured_range, cells):

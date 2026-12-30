@@ -36,13 +36,31 @@ export class SetPlayer {
     this.version = 0;
     this.instance = null;
     this.timer = null;
+    this.progressTimer = null;
     this.complete = null;
+  }
+
+  progress() {
+    try {
+      return {
+        currentTime: this.instance?.getCurrentTime?.(),
+        duration: this.instance?.getDuration?.(),
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  stopProgress() {
+    if (this.progressTimer !== null) clearInterval(this.progressTimer);
+    this.progressTimer = null;
   }
 
   clear(version) {
     this.version = version;
     clearTimeout(this.timer);
     this.timer = null;
+    this.stopProgress();
     if (this.complete) this.complete("cancelled");
     this.complete = null;
     if (this.instance) {
@@ -57,11 +75,11 @@ export class SetPlayer {
     let failed = false;
     const completion = new Promise(resolve => { this.complete = resolve; });
     const active = () => this.version === version && !failed;
-    const finish = (status, message = "") => {
+    const finish = (status, message = "", code = undefined) => {
       if (!active()) return;
       clearTimeout(this.timer);
       if (status === "error") failed = true;
-      this.onStatus({ status, message, version });
+      this.onStatus({ status, message, version, code });
       if (this.complete) this.complete(status);
       this.complete = null;
     };
@@ -84,10 +102,31 @@ export class SetPlayer {
             if (active()) event.target.cueVideoById({ videoId, startSeconds: 0 });
           },
           onStateChange: event => {
-            if (active() && event.data === YT.PlayerState.CUED) finish("ready");
-            // ENDED deliberately does nothing. Only the visitor can start or change a set.
+            if (!active()) return;
+            // Playback states are reported for analytics; they never start
+            // or change a set by themselves. ENDED still does nothing else:
+            // only the visitor can start or change a set.
+            if (event.data === 5) finish("ready");
+            else if (event.data === 1) {
+              this.onStatus({ status: "playing", version, ...this.progress() });
+              this.stopProgress();
+              this.progressTimer = setInterval(() => {
+                if (active()) this.onStatus({ status: "progress", version, ...this.progress() });
+              }, 5000);
+            } else if (event.data === 2) {
+              this.stopProgress();
+              this.onStatus({ status: "paused", version, ...this.progress() });
+            } else if (event.data === 3) {
+              this.onStatus({ status: "buffering", version, ...this.progress() });
+            } else if (event.data === 0) {
+              this.stopProgress();
+              this.onStatus({ status: "ended", version, ...this.progress() });
+            }
           },
-          onError: event => finish("error", playerErrorMessage(event.data)),
+          onError: event => {
+            this.stopProgress();
+            finish("error", playerErrorMessage(event.data), event.data);
+          },
         },
       });
     }).catch(() => finish("error", playerErrorMessage("network")));

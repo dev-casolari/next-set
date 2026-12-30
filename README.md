@@ -24,6 +24,7 @@ Powered by Google Sheets and the official YouTube player, NextSet requires no ap
 - **Integrated playback** — watch and listen using the official YouTube player.
 - **Live catalog** — manage the music collection directly in Google Sheets.
 - **WebMCP support** — compatible browsers can expose tools for reading the current selection and choosing sets using filters.
+- **Product analytics** — Umami events for traffic source, set impressions and skips, playback, listening time and engaged time, without cookies or personal identifiers.
 - **Minimal architecture** — no database, application login or JavaScript framework.
 
 ## How it works
@@ -154,6 +155,46 @@ Use [`examples/sets.csv`](examples/sets.csv) as a starting point for your own sp
 Catalog responses contain a UTC `fetched_at` timestamp and an `items` array. The backend returns structured errors for unavailable, invalid, rate-limited or timed-out catalogs.
 
 The catalog is fetched on page load and when switching curated mode. Filter changes use the data already loaded in the browser. Catalog responses are not cached, and `/healthz` does not verify Google Sheets connectivity.
+
+## Analytics
+
+The public instance uses Umami Cloud. Besides automatic pageviews (with
+referrer and UTM parameters), the frontend sends custom events so a
+single-page session can be understood: a visitor who listens for an hour
+without reloading still produces one pageview, but the events below show
+what actually happened.
+
+| Event | Meaning | Key properties |
+| --- | --- | --- |
+| `session_start` | Visit began | `traffic_source`, `traffic_medium`, `referrer_domain`, `utm_*`, `landing_path`, `viewport_bucket` |
+| `catalog_loaded` / `catalog_error` | Catalog fetch result | `curated`, `catalog_size`, `load_ms`, `error_code` |
+| `set_impression` | A set was shown | `trigger` (`initial`/`next`/`filter`/`curated`/`reset`/`webmcp`), `set_title`, `primary_genre`, `event_type`, `candidates`, active filters |
+| `set_exit` | A set was replaced | `exit_trigger`, `played`, `skip_type` (`no_play`/`quick_skip`/`partial_listen`/`listened`), `listen_seconds`, `max_completion_percent` |
+| `next_set_click` | NEXT SET pressed | `skip_type`, `listen_seconds_before_skip`, `next_clicks_in_session` |
+| `filter_change` / `curated_toggle` / `reset_filters` | Filter interactions | `filter`, `value`, `enabled` |
+| `filter_no_results` | Filters matched nothing | active filters |
+| `player_ready` / `play_start` / `play_pause` | Playback lifecycle | `seconds_to_first_play`, `position_percent`, `listen_seconds` |
+| `playback_milestone` | 25/50/75/90% of a set reached | `milestone_percent`, `listen_seconds` |
+| `playback_ended` / `player_error` | Playback finished or failed | `listen_seconds`, `max_completion_percent`, `error_code` |
+| `outbound_click` | External link clicked | `outbound_domain` |
+| `session_heartbeat` | Every 60s while engaged | `engaged_seconds`, `listen_seconds`, counters, traffic source |
+| `session_summary` | Page hidden/closed | `engaged_seconds`, `listen_seconds`, `sets_seen`, `next_clicks`, `plays`, `max_completion_percent`, traffic source |
+
+How to read them in Umami: use the **Referrers** and **UTM** views for
+traffic origin, **Events → Properties** for the breakdowns above (for
+example `session_summary` by `traffic_source`, or `set_exit` by
+`skip_type`), and build funnels such as `session_start → play_start →
+playback_milestone`. Tag every link you share with UTM parameters, e.g.
+`https://next-set.club/?utm_source=instagram&utm_medium=social&utm_campaign=launch`,
+or the visit will look like direct traffic.
+
+Tracking only runs on the production hostnames (`data-domains`), respects
+Do Not Track, and also collects Core Web Vitals and JavaScript errors.
+To exclude your own visits, run
+`localStorage.setItem('umami.disabled', 1)` in the browser console on
+next-set.club, once per browser and device. No cookies, persistent
+identifiers or personal data are sent; event properties describe only the
+public catalog and coarse time buckets.
 
 ## Docker and deployment
 

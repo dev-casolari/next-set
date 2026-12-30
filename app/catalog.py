@@ -112,6 +112,11 @@ def parse_row(values: dict) -> DJSet:
                  duration_minutes=duration, year=int(year))
 
 
+def is_active(value) -> bool:
+    """Only an explicit true counts: a Sheets boolean or the text "true"."""
+    return value is True or (isinstance(value, str) and value.strip().casefold() == "true")
+
+
 def normalize_catalog(payload, column_map: dict[str, str]) -> list[DJSet]:
     if not isinstance(payload, dict) or payload.get("majorDimension", "ROWS") != "ROWS":
         raise CatalogError("CATALOG_SCHEMA_INVALID")
@@ -130,12 +135,19 @@ def normalize_catalog(payload, column_map: dict[str, str]) -> list[DJSet]:
     country_indexes = [i for i, header in enumerate(headers) if header == normalize_header("Country")]
     event_type_indexes = [i for i, header in enumerate(headers) if header == normalize_header("EventType")]
     duration_approx_indexes = [i for i, header in enumerate(headers) if header == normalize_header("DurationApprox")]
+    active_indexes = [i for i, header in enumerate(headers) if header == normalize_header("Active")]
     event_name_index = event_name_indexes[0] if len(event_name_indexes) == 1 else None
     country_index = country_indexes[0] if len(country_indexes) == 1 else None
     event_type_index = event_type_indexes[0] if len(event_type_indexes) == 1 else None
     duration_approx_index = duration_approx_indexes[0] if len(duration_approx_indexes) == 1 else None
+    # Optional like the other extra columns: without an Active column every
+    # row is shown; with one, only rows marked true reach the site.
+    active_index = active_indexes[0] if len(active_indexes) == 1 else None
     items, seen = [], set()
     for row_number, row in enumerate(rows[1:], start=2):
+        if active_index is not None and not is_active(row[active_index] if active_index < len(row) else None):
+            logger.info("catalog_row_skipped row=%s reason=inactive", row_number)
+            continue
         cells = {field: row[index] if index < len(row) else None for field, index in indexes.items()}
         cells["event_type"] = row[event_type_index] if event_type_index is not None and event_type_index < len(row) else None
         cells["duration_approx"] = row[duration_approx_index] if duration_approx_index is not None and duration_approx_index < len(row) else None

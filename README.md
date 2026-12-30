@@ -103,7 +103,7 @@ Use the spreadsheet ID from its URL and configure the following environment vari
 | Variable | Description | Required |
 | --- | --- | --- |
 | `GOOGLE_SHEETS_ID` | Spreadsheet ID | Yes |
-| `GOOGLE_SHEETS_RANGE` | A1 range including headers, e.g. `AllSets!A1:P` | Yes |
+| `GOOGLE_SHEETS_RANGE` | A1 range including headers, e.g. `AllSets!A1:Z` | Yes |
 | `GOOGLE_SHEETS_API_KEY` | Server-side Google API key | Yes |
 | `SHEET_COLUMN_MAP` | JSON mapping of logical fields to sheet headers | Yes |
 | `LOG_LEVEL` | Logging level (default: `INFO`) | No |
@@ -134,8 +134,9 @@ Example column mapping:
 | `EventName` | Optional event name |
 | `Country` | Optional country used for the flag |
 | `EventType` | Optional event category |
+| `Active` | Optional visibility flag: when present, only rows set to `true` are shown |
 
-Invalid entries and duplicate video IDs are skipped. Required headers must be present in both worksheets. The application switches the worksheet prefix of the configured range when curated mode changes.
+Invalid entries and duplicate video IDs are skipped. Required headers must be present in both worksheets. The application switches the worksheet prefix of the configured range when curated mode changes, and widens the range to column `Z` when it ends earlier, so optional columns appended after the configured range (such as `Active`) are still read. In a worksheet with an `Active` column, a row is shown only when the cell is the boolean `TRUE` or the text `true` (case-insensitive); `false`, blank and any other value hide the row. A worksheet without an `Active` column shows every valid row.
 
 Use [`examples/sets.csv`](examples/sets.csv) as a starting point for your own spreadsheet. Import it into `Sets` and create `AllSets` with the same headers.
 

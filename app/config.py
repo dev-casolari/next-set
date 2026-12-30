@@ -80,8 +80,21 @@ class Settings:
             raise ValueError("LOG_LEVEL non valido")
 
     def catalog_range(self, curated: bool = False) -> str:
-        """Reuse configured cells while selecting the requested catalog worksheet."""
+        """Reuse configured cells while selecting the requested catalog worksheet.
+
+        The end column is widened to Z when narrower, so optional columns
+        appended after the originally configured range (such as Active,
+        added after column P) are read without changing existing
+        deployments. Wider configured ranges are left untouched.
+        """
         cells = self.sheet_range.rsplit("!", 1)[-1].strip()
+        match = re.fullmatch(r"(\$?[A-Za-z]+\$?\d*):(\$?)([A-Za-z]+)(\$?\d*)", cells)
+        if match:
+            end_column = 0
+            for letter in match.group(3).upper():
+                end_column = end_column * 26 + ord(letter) - ord("A") + 1
+            if end_column < 26:  # column Z
+                cells = f"{match.group(1)}:{match.group(2)}Z{match.group(4)}"
         worksheet = "Sets" if curated else "AllSets"
         return f"{worksheet}!{cells}"
 

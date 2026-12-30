@@ -1,5 +1,6 @@
 import { DEFAULT_FILTERS, catalogOptions, formatDuration, normalizeApproxDuration, selectSet } from "./selection.js";
 import { SetPlayer } from "./player.js";
+import { createAnalytics } from "./analytics.js";
 
 const $ = id => document.getElementById(id);
 const ui = Object.fromEntries(["genre", "duration", "year", "reset", "only-curated", "next", "reload", "frame-message", "frame-message-title", "frame-message-detail", "loader", "player-frame", "player-error", "set-title", "metadata", "genres", "set-duration", "set-year", "catalog-total", "selection-note", "announcement", "play-hint", "set-eyebrow"].map(id => [id, $(id)]));
@@ -7,6 +8,13 @@ const state = { catalog: [], curated: false, filters: { ...DEFAULT_FILTERS }, cu
 let catalogController;
 let catalogVersion = 0;
 const preview = document.body.dataset.preview === "true";
+// Enabled only on production hostnames (see analytics.js) and never in preview.
+const analytics = createAnalytics({ enabled: preview ? false : undefined });
+analytics.sessionStart({
+  viewport_bucket: window.innerWidth < 768 ? "mobile" : window.innerWidth < 1200 ? "tablet" : "desktop",
+  language: navigator.language,
+});
+analytics.startHeartbeat();
 $("demo-notice").hidden = !preview;
 // Static previews contain one snapshot; only the connected app can switch sheets.
 ui["only-curated"].disabled = preview;
@@ -27,8 +35,16 @@ function frame(title, detail, loading = false, reload = false) {
   ui["player-frame"].setAttribute("aria-busy", String(loading));
 }
 
-const player = new SetPlayer($("youtube-player"), ({ status, message, version }) => {
+const player = new SetPlayer($("youtube-player"), ({ status, message, version, code, currentTime, duration }) => {
   if (version !== state.selectionVersion) return;
+  if (status === "playing") analytics.playerPlay({ currentTime, duration });
+  else if (status === "paused") analytics.playerPause({ currentTime, duration });
+  else if (status === "progress") analytics.playerProgress({ currentTime, duration });
+  else if (status === "buffering") analytics.playerBuffering();
+  else if (status === "ended") analytics.playerEnded({ currentTime, duration });
+  else if (status === "ready") analytics.playerReady();
+  else if (status === "error") analytics.playerError(code ?? "load_error");
+  if (["progress", "buffering", "player_error"].includes(status)) return;
   state.playerStatus = status;
   ui["player-frame"].setAttribute("aria-busy", String(status === "loading"));
   ui["player-error"].hidden = status !== "error";
@@ -65,13 +81,20 @@ function renderItem(item) {
   ui["set-year"].textContent = String(item.year);
 }
 
-async function select() {
+async function select(trigger = "initial") {
   if (state.catalogStatus !== "ready") return;
   const version = ++state.selectionVersion;
   const result = selectSet(state.catalog, state.filters, state.currentVideoId);
   state.candidates = result.count;
   state.item = result.item;
   state.currentVideoId = result.item?.youtube_id ?? null;
+  if (result.item) {
+    analytics.setImpression(result.item, {
+      trigger, curated: state.curated, candidates: result.count, filters: state.filters,
+    });
+  } else {
+    analytics.noResults({ trigger, curated: state.curated, filters: state.filters });
+  }
   state.playerStatus = result.item ? "loading" : "idle";
   ui["selection-note"].textContent = result.count === 1 ? "Only one DJ set available with these filters" : "";
   ui["player-error"].hidden = true;
@@ -88,14 +111,15 @@ async function select() {
   await player.replace(result.item.youtube_id, version);
 }
 
-function updateFilters() {
+function updateFilters(trigger = "filter") {
   state.filters = { genre: ui.genre.value || null, duration: ui.duration.value, year: ui.year.value ? Number(ui.year.value) : null };
-  return select();
+  return select(trigger);
 }
 function optionLabel(label, count) { return `${label} (${count})`; }
 function reset() {
+  analytics.resetFilters();
   ui.genre.value = ""; ui.duration.value = "all"; ui.year.value = "";
-  return updateFilters();
+  return updateFilters("reset");
 }
 function fillOptions() {
   const options = catalogOptions(state.catalog);
@@ -119,7 +143,8 @@ function validCatalog(data) {
     Number.isFinite(item.duration_minutes) && item.duration_minutes > 0 && Number.isInteger(item.year) && item.year >= 1000 && item.year <= 9999);
 }
 
-async function initialize(curated = state.curated) {
+async function initialize(curated = state.curated, trigger = "initial") {
+  const loadStartedAt = performance.now();
   const version = ++catalogVersion;
   catalogController?.abort();
   catalogController = new AbortController();
@@ -149,6 +174,9 @@ async function initialize(curated = state.curated) {
     if (!validCatalog(data)) throw new Error("invalid");
     if (version !== catalogVersion) return;
     state.catalog = data.items;
+    analytics.catalogLoaded({
+      curated, catalogSize: data.items.length, loadMs: performance.now() - loadStartedAt,
+    });
     ui["catalog-total"].textContent = String(data.items.length);
     if (!data.items.length) {
       state.catalogStatus = "empty";
@@ -159,9 +187,13 @@ async function initialize(curated = state.curated) {
     }
     fillOptions();
     state.catalogStatus = "ready";
-    void select();
+    void select(trigger);
   } catch (error) {
     if (version !== catalogVersion) return;
+    analytics.catalogError({
+      curated,
+      code: controller.signal.aborted ? "CATALOG_TIMEOUT" : error.message || "unavailable",
+    });
     state.catalogStatus = "error";
     ui["set-title"].textContent = "Let's try again in a moment.";
     const reasons = {
@@ -176,14 +208,51 @@ async function initialize(curated = state.curated) {
   } finally { clearTimeout(timeout); }
 }
 
-for (const key of ["genre", "duration", "year"]) ui[key].addEventListener("change", updateFilters);
+for (const key of ["genre", "duration", "year"]) {
+  ui[key].addEventListener("change", () => {
+    analytics.filterChange(key, ui[key].value);
+    void updateFilters("filter");
+  });
+}
 ui.reset.addEventListener("click", reset);
-ui["only-curated"].addEventListener("change", () => void initialize(ui["only-curated"].checked));
-ui.next.addEventListener("click", select);
-ui.reload.addEventListener("click", () => void initialize());
+ui["only-curated"].addEventListener("change", () => {
+  analytics.curatedToggle(ui["only-curated"].checked);
+  void initialize(ui["only-curated"].checked, "curated");
+});
+ui.next.addEventListener("click", () => {
+  analytics.nextClick();
+  void select("next");
+});
+ui.reload.addEventListener("click", () => {
+  analytics.reloadClick();
+  void initialize(state.curated, "reload");
+});
 $("filters-form").addEventListener("submit", event => event.preventDefault());
-window.addEventListener("pageshow", event => { if (event.persisted) void initialize(false); });
-window.addEventListener("pagehide", () => { ++catalogVersion; catalogController?.abort(); player.clear(++state.selectionVersion); });
+document.addEventListener("click", event => {
+  const link = event.target.closest?.("a[href]");
+  if (!link) return;
+  try {
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) analytics.outboundClick(url.href);
+  } catch { /* ignore malformed links */ }
+});
+document.addEventListener("visibilitychange", () => {
+  analytics.setVisibility(document.visibilityState === "visible");
+  if (document.visibilityState === "hidden") analytics.heartbeat();
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted) {
+    analytics.resumeSession();
+    void initialize(false, "restore");
+  }
+});
+window.addEventListener("pagehide", () => {
+  analytics.sessionSummary("pagehide");
+  analytics.stopHeartbeat();
+  ++catalogVersion;
+  catalogController?.abort();
+  player.clear(++state.selectionVersion);
+});
 
 // Progressive enhancement: all tools act on the same state as the visible controls.
 if (document.modelContext?.registerTool) {
@@ -202,7 +271,7 @@ if (document.modelContext?.registerTool) {
         (filters.duration !== "all" && !options.durations.some(duration => normalizeApproxDuration(duration) === filters.duration)) ||
         (filters.year !== null && !options.years.includes(filters.year))) throw new Error("Invalid filters");
     ui.genre.value = filters.genre ?? ""; ui.duration.value = filters.duration; ui.year.value = filters.year ?? "";
-    await updateFilters(); return snapshot();
+    await updateFilters("webmcp"); return snapshot();
   }});
   // Preserve registrations across bfcache restoration.
   window.addEventListener("pagehide", event => { if (!event.persisted) lifecycle.abort(); });

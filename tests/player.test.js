@@ -9,6 +9,8 @@ function setup(timeout=100) {
   const YT={PlayerState:{CUED:5},Player:class {
     constructor(node,options){this.options=options;this.cues=[];this.destroyed=false;instances.push(this);}
     cueVideoById(value){this.cues.push(value);}
+    getCurrentTime(){return 900;}
+    getDuration(){return 3600;}
     destroy(){this.destroyed=true;}
   }};
   const container={replaceChildren(){},append(){}};
@@ -28,7 +30,13 @@ test("cue only, replacement destroys previous and ignores late callbacks, no nex
   assert.equal(statuses.length,previous); assert.equal(a.cues.length,1);
   const b=instances[1]; b.options.events.onReady({target:b}); b.options.events.onStateChange({data:5});
   assert.equal(await second,"ready");
+  b.options.events.onStateChange({data:1});
+  b.options.events.onStateChange({data:2});
   b.options.events.onStateChange({data:0}); assert.equal(instances.length,2);
+  assert.deepEqual(
+    statuses.filter(s=>["playing","paused","ended"].includes(s.status)).map(s=>[s.status,s.currentTime,s.duration]),
+    [["playing",900,3600],["paused",900,3600],["ended",900,3600]],
+  );
   player.clear(3);
 });
 test("error, timeout and canceled loads resolve and permit another choice",async()=>{

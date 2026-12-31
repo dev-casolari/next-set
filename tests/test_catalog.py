@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app import catalog as module
 from app.catalog import CatalogError, extract_youtube_id, fetch_catalog, normalize_catalog, retry_after_seconds
-from app.config import Settings
+from app.config import DEFAULT_COLUMN_MAP, DEFAULT_SHEET_RANGE, Settings
 from app.main import create_app
 
 MAPPING = {"youtube_url":"Link", "title":"Titolo", "genres":"Generi", "duration_minutes":"Minuti", "year":"Anno"}
@@ -149,6 +149,27 @@ def test_configuration_is_required_and_secret_safe(monkeypatch):
     assert "DO_NOT_PRINT" not in repr(Settings.from_env())
     monkeypatch.setenv("SHEET_COLUMN_MAP",'{"title":"a","title":"b"}')
     with pytest.raises(ValueError,match="JSON valido"): Settings.from_env()
+
+
+def test_range_and_column_map_default_when_unset(monkeypatch):
+    for name in ["GOOGLE_SHEETS_RANGE","SHEET_COLUMN_MAP"]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_SHEETS_ID","abc")
+    monkeypatch.setenv("GOOGLE_SHEETS_API_KEY","unit-test-key")
+    settings = Settings.from_env()
+    assert settings.sheet_range == DEFAULT_SHEET_RANGE
+    assert settings.column_map == DEFAULT_COLUMN_MAP
+    assert settings.catalog_range() == "AllSets!A1:Z"
+    assert settings.catalog_range(curated=True) == "Sets!A1:Z"
+    # Blank values fall back to the defaults too, and overrides still win.
+    monkeypatch.setenv("GOOGLE_SHEETS_RANGE","  ")
+    monkeypatch.setenv("SHEET_COLUMN_MAP","")
+    assert Settings.from_env().column_map == DEFAULT_COLUMN_MAP
+    monkeypatch.setenv("GOOGLE_SHEETS_RANGE","'Sets'!A1:P")
+    monkeypatch.setenv("SHEET_COLUMN_MAP",json.dumps(MAPPING))
+    overridden = Settings.from_env()
+    assert overridden.catalog_range() == "AllSets!A1:Z"
+    assert overridden.column_map == MAPPING
 
 
 def test_http_routes_fresh_read_security_and_no_key_leak(settings):

@@ -104,9 +104,9 @@ Use the spreadsheet ID from its URL and configure the following environment vari
 | Variable | Description | Required |
 | --- | --- | --- |
 | `GOOGLE_SHEETS_ID` | Spreadsheet ID | Yes |
-| `GOOGLE_SHEETS_RANGE` | A1 range including headers, e.g. `AllSets!A1:Z` | Yes |
+| `GOOGLE_SHEETS_RANGE` | A1 range including headers (default: `AllSets!A1:Z`) | No |
 | `GOOGLE_SHEETS_API_KEY` | Server-side Google API key | Yes |
-| `SHEET_COLUMN_MAP` | JSON mapping of logical fields to sheet headers | Yes |
+| `SHEET_COLUMN_MAP` | JSON mapping of logical fields to sheet headers (default: the example below) | No |
 | `LOG_LEVEL` | Logging level (default: `INFO`) | No |
 | `PORT` | HTTP port (default: `8000`) | No |
 

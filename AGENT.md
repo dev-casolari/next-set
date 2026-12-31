@@ -67,9 +67,9 @@ Edit `.env` and verify or set these values:
 
 ```dotenv
 GOOGLE_SHEETS_ID=your_spreadsheet_id
-GOOGLE_SHEETS_RANGE="AllSets!A1:Z"
+# GOOGLE_SHEETS_RANGE="AllSets!A1:Z"  # optional, this is the default
 GOOGLE_SHEETS_API_KEY=your_server_side_api_key
-SHEET_COLUMN_MAP='{"youtube_url":"LinkYoutube","title":"Artist","genres":"CustomGenres","duration_minutes":"Duration","year":"Year"}'
+# SHEET_COLUMN_MAP='{"youtube_url":"LinkYoutube","title":"Artist","genres":"CustomGenres","duration_minutes":"Duration","year":"Year"}'  # optional, this is the default
 LOG_LEVEL=INFO
 PORT=8000
 ```
@@ -80,8 +80,8 @@ Configure the Google Sheet and API key if you do not already have them:
 2. Make the spreadsheet readable by anyone with its link, without signing in. NextSet only reads the sheet.
 3. Set `GOOGLE_SHEETS_ID` to the ID between `/d/` and `/edit` in the spreadsheet URL.
 4. Create worksheets named `AllSets` and `Sets`. Both need the required headers. The app reads `AllSets` by default; the “Only curated sets” switch reads `Sets`.
-5. Set `GOOGLE_SHEETS_RANGE` to an A1 range that includes the header row and data, for example `AllSets!A1:Z`. The app selects the worksheet tab based on the switch.
-6. Set `SHEET_COLUMN_MAP` to a JSON object mapping the five logical fields (`youtube_url`, `title`, `genres`, `duration_minutes`, and `year`) to the exact header text in your sheet. Column order does not matter. An optional `Active` column needs no mapping: when a worksheet has one, only rows whose `Active` cell is `true` are shown on the site.
+5. Optionally set `GOOGLE_SHEETS_RANGE` to an A1 range that includes the header row and data, for example `AllSets!A1:Z` (the default when unset). The app selects the worksheet tab based on the switch.
+6. Optionally set `SHEET_COLUMN_MAP` to a JSON object mapping the five logical fields (`youtube_url`, `title`, `genres`, `duration_minutes`, and `year`) to the exact header text in your sheet; when unset it defaults to the `dj_set_randomizer` headers (`LinkYoutube`, `Artist`, `CustomGenres`, `Duration`, `Year`). Column order does not matter. An optional `Active` column needs no mapping: when a worksheet has one, only rows whose `Active` cell is `true` are shown on the site.
 
 Keep `.env` and API keys private. Do not paste the API key into frontend files or commit `.env`. Existing environment variables take precedence over values in `.env`. The app validates required configuration at startup and will not start if it is missing or invalid.
 

@@ -6,6 +6,18 @@ from dataclasses import dataclass, field
 
 FIELDS = ("youtube_url", "title", "genres", "duration_minutes", "year")
 
+# Defaults matching the dj_set_randomizer workbook, so deployments only need
+# GOOGLE_SHEETS_ID and GOOGLE_SHEETS_API_KEY. Both variables below can still
+# be set to override them.
+DEFAULT_SHEET_RANGE = "AllSets!A1:Z"
+DEFAULT_COLUMN_MAP = {
+    "youtube_url": "LinkYoutube",
+    "title": "Artist",
+    "genres": "CustomGenres",
+    "duration_minutes": "Duration",
+    "year": "Year",
+}
+
 COUNTRY_FLAGS = {
     "Argentina": "🇦🇷",
     "Armenia": "🇦🇲",
@@ -100,13 +112,18 @@ class Settings:
 
     @classmethod
     def from_env(cls):
-        names = ("GOOGLE_SHEETS_ID", "GOOGLE_SHEETS_RANGE", "GOOGLE_SHEETS_API_KEY", "SHEET_COLUMN_MAP")
+        names = ("GOOGLE_SHEETS_ID", "GOOGLE_SHEETS_API_KEY")
         missing = [name for name in names if not os.environ.get(name, "").strip()]
         if missing:
             raise ValueError("Configurazione mancante: " + ", ".join(missing))
-        try:
-            mapping = json.loads(os.environ["SHEET_COLUMN_MAP"], object_pairs_hook=_unique_object)
-        except (ValueError, TypeError):
-            raise ValueError("SHEET_COLUMN_MAP deve essere un oggetto JSON valido senza chiavi duplicate") from None
-        return cls(os.environ[names[0]].strip(), os.environ[names[1]].strip(),
-                   os.environ[names[2]].strip(), mapping, os.getenv("LOG_LEVEL", "INFO").upper())
+        sheet_range = os.environ.get("GOOGLE_SHEETS_RANGE", "").strip() or DEFAULT_SHEET_RANGE
+        raw_mapping = os.environ.get("SHEET_COLUMN_MAP", "").strip()
+        if raw_mapping:
+            try:
+                mapping = json.loads(raw_mapping, object_pairs_hook=_unique_object)
+            except (ValueError, TypeError):
+                raise ValueError("SHEET_COLUMN_MAP deve essere un oggetto JSON valido senza chiavi duplicate") from None
+        else:
+            mapping = dict(DEFAULT_COLUMN_MAP)
+        return cls(os.environ[names[0]].strip(), sheet_range,
+                   os.environ[names[1]].strip(), mapping, os.getenv("LOG_LEVEL", "INFO").upper())

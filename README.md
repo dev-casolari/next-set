@@ -14,7 +14,7 @@ NextSet is a lightweight music discovery web app for exploring DJ sets through a
 
 Powered by Google Sheets and the official YouTube player, NextSet requires no application accounts, database, or frontend build pipeline.
 
-**[Launch NextSet](https://next-set-ulrc.onrender.com/)**
+**[Launch NextSet](https://next-set-ulrc.onrender.com/)** · [Changelog](CHANGELOG.md)
 
 ## Features
 
